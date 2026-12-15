@@ -13,7 +13,7 @@ there within ten minutes.
 <!-- board:start -->
 _Nobody has claimed a game yet._
 
-Of the 82 officially released games on the list: 15 have no English patch, 0 only an unfinished one, 20 have a complete English patch, and 47 were officially released in English.
+Of the 82 officially released games on the list: 14 have no English patch, 0 only an unfinished one, 21 have a complete English patch, and 47 were officially released in English.
 <!-- board:end -->
 
 The table is redrawn about a minute after every change to [`claims.json`](claims.json) or
