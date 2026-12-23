@@ -539,7 +539,7 @@ def cmd_render(args):
     claims = sorted(data["claims"], key=lambda c: (norm(c["game"]), c["language"]))
     lines = []
     if not claims:
-        lines.append("_Nobody has claimed a game yet._")
+        lines.append("_No active claims._ [Start a translation](#contributor-pilot)")
     else:
         lines += ["| Game | System | Who | Language | Status | Since | Last update | English patches already out | Note |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]

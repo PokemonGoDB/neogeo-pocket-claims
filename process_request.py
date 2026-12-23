@@ -135,6 +135,8 @@ def process(issue, data):
 
 
 def main():
+    if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("GITHUB_EVENT_NAME") != "issues":
+        raise SystemExit("Run only in the issue workflow on a disposable checkout.")
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
         issue = json.load(f)["issue"]
     result = "Error: Check the workflow run and board before retrying."
