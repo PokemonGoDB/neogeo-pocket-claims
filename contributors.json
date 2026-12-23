@@ -2,11 +2,15 @@
   "20529018": {
     "who": "PokemonGoDB",
     "credits": [],
-    "sources": {"PokemonGoDB/neogeo-pocket-english-patches": 1495388601}
+    "sources": {
+      "PokemonGoDB/neogeo-pocket-english-patches": 1495388601
+    }
   },
   "62209399": {
     "who": "mariovirgili",
     "credits": [],
-    "sources": {}
+    "sources": {
+      "mariovirgili/WonderSwanColor-AI_Translation": 1396132108
+    }
   }
 }
