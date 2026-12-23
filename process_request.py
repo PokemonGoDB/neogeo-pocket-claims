@@ -33,16 +33,16 @@ def verify_release(args, member, titles, mine):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", args.version) or (
             tag.lstrip("vV") != args.version.lstrip("vV")):
         raise Review("Provide a version matching the release tag.")
-    # Public reads only. Never attach the workflow token to a release lookup.
+    # Use the authenticated API quota only on GitHub, for the approved repository.
     base = claim.API + "/repos/" + repo
     try:
-        source = json.loads(claim.http(base))
-        release = json.loads(claim.http(base + "/releases/tags/" + tag))
+        source = json.loads(claim.http(base, claim.token()))
+        release = json.loads(claim.http(base + "/releases/tags/" + tag, claim.token()))
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise Reject("Public repository or release not found.") from e
         raise
-    if (source["id"] != member["sources"][repo] or source["full_name"] != repo
+    if (source["private"] or source["id"] != member["sources"][repo] or source["full_name"] != repo
             or release["html_url"] != args.url or release["tag_name"] != tag or release["draft"]):
         raise Reject("Release or repository did not match the approved source.")
     if release["prerelease"] and not args.partial:

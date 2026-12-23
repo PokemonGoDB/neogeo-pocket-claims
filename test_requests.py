@@ -58,8 +58,9 @@ class Requests(unittest.TestCase):
             self.request("release", **self.release)
         self.assertEqual(self.claims(), [])
 
+    @patch("claim.token", return_value=None)
     @patch("claim.http")
-    def test_release(self, http):
+    def test_release(self, http, token):
         self.request("claim")
         with self.assertRaises(Review):
             self.request("release", url="https://example.org")
@@ -67,7 +68,7 @@ class Requests(unittest.TestCase):
             self.request("release", by="Bob")
         http.assert_not_called()
         release = json.dumps(dict(html_url=self.release["url"], tag_name="v1.0", draft=False, prerelease=False))
-        http.side_effect = [json.dumps(dict(id=rid, full_name="Alice/patch")) if rid else release
+        http.side_effect = [json.dumps(dict(id=rid, private=False, full_name="Alice/patch")) if rid else release
                             for rid in (43, None, 42, None, 42, None)]
         with self.assertRaises(Reject):
             self.request("release", **self.release)
