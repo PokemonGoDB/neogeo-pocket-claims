@@ -10,7 +10,7 @@
     claim.py open                       games with no English patch that nobody has claimed
 
 The list is claims.json in https://github.com/PokemonGoDB/neogeo-pocket-claims, and the games are titles.json
-beside it. Reading needs nothing. Writing needs push access to that repository and a GitHub token: the
+beside it. Reading needs nothing. Writing submits a public issue and needs contributor approval and a GitHub token: the
 GH_TOKEN or GITHUB_TOKEN environment variable, or a signed-in `gh` command. Python 3.8+, no packages.
 """
 import argparse
@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -38,10 +39,6 @@ ENGLISH = ("none", "partial", "patch", "native")
 LANGS = {"en": "English", "es": "Spanish", "it": "Italian", "fr": "French", "de": "German",
          "pt": "Portuguese", "ja": "Japanese", "zh": "Chinese", "ko": "Korean"}
 FIELDS = ("game", "system", "who", "language", "status", "since", "updated", "note")
-
-
-class Conflict(Exception):
-    pass
 
 
 def die(message, code=70):
@@ -136,43 +133,45 @@ def dump(name, data):
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
-def save(name, local, data, sha, message):
-    text = dump(name, data)
-    if local:
-        with open(os.path.join(HERE, name), "w", encoding="utf-8") as f:
-            f.write(text)
-        return
-    if not token():
-        die("no GitHub token. Sign in with `gh auth login`, or set GH_TOKEN, or edit the file by hand:\n  "
-            + edit_url(name))
-    body = {"message": message, "branch": BRANCH, "sha": sha,
-            "content": base64.b64encode(text.encode("utf-8")).decode("ascii")}
-    try:
-        http("%s/repos/%s/contents/%s" % (API, REPO, name), token(), "PUT", body)
-    except urllib.error.HTTPError as e:
-        if e.code in (409, 422):
-            raise Conflict()
-        if e.code in (403, 404):
-            die("GitHub refused the change (%d). You need push access to %s; ask its owner to add you, "
-                "or edit by hand:\n  %s" % (e.code, REPO, edit_url(name)))
-        die("GitHub refused the change (%s)" % e)
-
-
 def change(name, local, edit, fix=lambda d: d):
-    """Run edit(data) -> commit message (or None for no change), retrying if someone else wrote first."""
-    for _ in range(5):
-        data, sha = read(name, local, fix)
-        if not local and sha is None:
-            die("cannot write without a GitHub token (see --help)")
-        message = edit(data)
-        if message is None:
-            return
+    # Only --local and the trusted workflow edit files. Remote clients submit intent.
+    assert local
+    data, _ = read(name, True, fix)
+    if edit(data):
+        with open(os.path.join(HERE, name), "w", encoding="utf-8") as f:
+            f.write(dump(name, data))
+
+
+REQUEST = "[claim.py] "
+
+
+def submit(args):
+    if not token():
+        die("Sign in with gh auth login or set GH_TOKEN to submit a public issue.")
+    game = need_game(Titles(False), args.game)
+    data = {k: v for k, v in vars(args).items() if k not in ("local", "run") and v is not None}
+    data["game"] = game
+    if not args.who and os.environ.get("NGP_CLAIM_WHO"):
+        data["who"] = os.environ["NGP_CLAIM_WHO"]
+    title = REQUEST + ("preview " if args.dry_run else "") + args.command + " " + game
+    url = "%s/repos/%s/issues" % (API, REPO)
+    try:
+        issue = json.loads(http(url, token(), "POST", {"title": title, "body": json.dumps(data)}))
+    except (OSError, ValueError) as e:
+        die("Cannot confirm submission (%s). Check https://github.com/%s/issues before retrying." % (e, REPO))
+    print("Request: " + issue["html_url"], flush=True)
+    for _ in range(30):
+        time.sleep(4)
         try:
-            save(name, local, data, sha, message)
-            return
-        except Conflict:
+            comments = json.loads(http("%s/%d/comments" % (url, issue["number"]), token()))
+        except (OSError, ValueError):
             continue
-    die("%s kept changing while writing; try again" % name)
+        for comment in comments:
+            if comment["user"]["login"] == "github-actions[bot]" and comment["body"].startswith(REQUEST):
+                result = comment["body"][len(REQUEST):]
+                print(result)
+                return {"Accepted": 0, "Taken": 1, "Review": 3}.get(result.split(":", 1)[0], 70)
+    die("Result pending. Check the request above before retrying.", 75)
 
 
 def load_claims(local):
@@ -579,6 +578,7 @@ def cmd_render(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dry-run", action="store_true", help="submit a public preview without changing the board")
     p.add_argument("--local", action="store_true", help="use the files beside this script, not GitHub")
     p.add_argument("--who", help="your GitHub name (default: the signed-in GitHub account, or NGP_CLAIM_WHO)")
     sub = p.add_subparsers(dest="command", required=True)
@@ -595,9 +595,9 @@ def main():
     s = sub.add_parser("claim", help="put your name on a game, or refresh your claim")
     s.add_argument("game")
     s.add_argument("--lang", help="default English")
-    s.add_argument("--note", help="anything the others should know, for example a version or a link")
+    s.add_argument("--note", help="short public progress note")
     s.add_argument("--status", choices=STATUSES, default="working")
-    s.add_argument("--anyway", action="store_true", help="claim even though someone else has")
+    s.add_argument("--anyway", action="store_true", help="request review of a shared claim")
     s.set_defaults(run=cmd_claim)
 
     s = sub.add_parser("done", aliases=["drop"], help="take your name off a game")
@@ -626,6 +626,10 @@ def main():
     s.set_defaults(run=cmd_render)
 
     args = p.parse_args()
+    if args.dry_run and (args.local or args.run not in (cmd_claim, cmd_done, cmd_release)):
+        p.error("--dry-run is for remote claim, done or release requests")
+    if not args.local and args.run in (cmd_claim, cmd_done, cmd_release):
+        sys.exit(submit(args))
     sys.exit(args.run(args))
 
 

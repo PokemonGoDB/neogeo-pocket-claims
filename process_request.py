@@ -1,0 +1,160 @@
+"""Process a claim.py issue on a disposable checkout of main."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import urllib.error
+
+import claim
+
+
+class Reject(Exception):
+    pass
+
+
+class Review(Exception):
+    pass
+
+
+def verify_release(args, member, titles, mine):
+    patches = titles.english(args.game)[1]
+    if args.by not in [args.who] + member["credits"]:
+        raise Reject("Unapproved credit. Ask the maintainer to register your alias.")
+    if not mine and not any(p[0] == args.by for p in patches):
+        raise Review("Claim this game in English first or request a catalog correction.")
+    if claim.language(args.lang) != "English" or titles.english(args.game)[0] == "native":
+        raise Review("This catalog only accepts English patches for non-native games automatically.")
+    match = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/releases/tag/([A-Za-z0-9._+-]{1,100})",
+                         args.url, re.ASCII)
+    if not match or match[1] not in member["sources"]:
+        raise Review("A maintainer must approve this source. Use a public GitHub release tag URL.")
+    repo, tag = match.groups()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", args.version) or (
+            tag.lstrip("vV") != args.version.lstrip("vV")):
+        raise Review("Provide a version matching the release tag.")
+    # Public reads only. Never attach the workflow token to a release lookup.
+    base = claim.API + "/repos/" + repo
+    try:
+        source = json.loads(claim.http(base))
+        release = json.loads(claim.http(base + "/releases/tags/" + tag))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise Reject("Public repository or release not found.") from e
+        raise
+    if (source["id"] != member["sources"][repo] or source["full_name"] != repo
+            or release["html_url"] != args.url or release["tag_name"] != tag or release["draft"]):
+        raise Reject("Release or repository did not match the approved source.")
+    if release["prerelease"] and not args.partial:
+        raise Review("Confirm completion for a prerelease.")
+
+
+def apply(author_id, data):
+    members, _ = claim.read("contributors.json", True)
+    member = members.get(str(author_id))
+    if not member:
+        raise Reject("Account not enrolled. Use the contributor application in the README.")
+    if not isinstance(data, dict) or not isinstance(data.get("command"), str):
+        raise Reject("Invalid request.")
+    command = data["command"]
+    fields = {"claim": {"note", "status", "anyway"}, "done": set(), "drop": set(),
+              "release": {"url", "by", "version", "partial"}}
+    if command not in fields or data.keys() - fields[command] - {"game", "command", "lang", "who", "dry_run"}:
+        raise Reject("Unsupported command or field.")
+    for key, value in data.items():
+        if key in ("anyway", "partial", "dry_run"):
+            if type(value) is not bool:
+                raise Reject("Expected true or false.")
+        elif not isinstance(value, str) or len(value) > 300 or not value.isprintable():
+            raise Reject("Use short, single-line text.")
+    names = [name.casefold() for m in members.values() for name in [m["who"]] + m["credits"]]
+    if len(names) != len(set(names)):
+        raise Review("A maintainer must resolve duplicate translator credits.")
+    who = member["who"]
+    if not claim.same(data.get("who", who), who):
+        raise Reject("You can only change your own projects.")
+    titles = claim.Titles(True)
+    game = data.get("game")
+    if game not in titles.system:
+        raise Reject("Use an exact game title.")
+    lang = data.get("lang")
+    if lang is not None and not re.fullmatch(r"[^\W\d_][\w ()-]{0,39}", lang):
+        raise Reject("Invalid language.")
+    args = argparse.Namespace(local=True, who=who, game=game, lang=lang)
+    claims = claim.load_claims(True)[0]["claims"]
+    own = [c for c in claims if claim.same(c["who"], who)]
+    mine = any(c["game"] == game and claim.same(c["language"], claim.language(lang)) for c in own)
+    if command == "claim":
+        args.status = data.get("status", "working")
+        args.note = data.get("note")
+        args.anyway = False
+        if args.status not in claim.STATUSES:
+            raise Reject("Invalid claim status.")
+        if data.get("anyway") or (not mine and len(own) >= 10):
+            raise Review("Shared claims and more than ten active claims need review.")
+        if args.note and re.search(r"[:/<>\[\]@|\\`]|www\.", args.note, re.I):
+            raise Review("Use a plain progress note without links or markup.")
+        if claim.cmd_claim(args):
+            return "Taken: Someone else already holds this claim."
+    elif command == "release":
+        args.by = data.get("by", who)
+        args.url = data.get("url", "")
+        args.version = data.get("version", "")
+        args.partial = data.get("partial", False)
+        verify_release(args, member, titles, mine)
+        claim.cmd_release(args)
+    else:
+        claim.cmd_done(args)
+    if claim.cmd_validate(args):
+        raise RuntimeError("Invalid resulting board")
+    claim.cmd_render(args)
+    return "Accepted: %s %s" % (command, game)
+
+
+def git(*args):
+    subprocess.run(["git", *args], check=True)
+
+
+def process(issue, data):
+    for attempt in range(5):
+        if attempt:
+            git("fetch", "origin", "main")
+            git("reset", "--hard", "origin/main")
+        result = apply(issue["user"]["id"], data)
+        if not result.startswith("Accepted:"):
+            return result
+        if data.get("dry_run"):
+            return result + " (preview only, no changes)"
+        git("add", "claims.json", "titles.json", "README.md")
+        if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
+            return result + " (already up to date)"
+        git("commit", "-m", "Apply claim request #%d" % issue["number"])
+        if subprocess.run(["git", "push", "origin", "HEAD:main"]).returncode == 0:
+            return result
+    raise RuntimeError("Could not push changes")
+
+
+def main():
+    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+        issue = json.load(f)["issue"]
+    result = "Error: Check the workflow run and board before retrying."
+    try:
+        try:
+            data = json.loads(issue["body"] or "")
+        except (ValueError, RecursionError):
+            raise Reject("Expected a claim.py JSON request.")
+        result = process(issue, data)
+    except Reject as e:
+        result = "Rejected: " + str(e)
+    except Review as e:
+        result = "Review: " + str(e)
+    finally:
+        url = "%s/repos/%s/issues/%d" % (claim.API, claim.REPO, issue["number"])
+        claim.http(url + "/comments", claim.token(), "POST", {"body": claim.REQUEST + result})
+        if result.startswith(("Accepted:", "Rejected:", "Taken:")):
+            reason = "completed" if result.startswith("Accepted:") else "not_planned"
+            claim.http(url, claim.token(), "PATCH", {"state": "closed", "state_reason": reason})
+
+
+if __name__ == "__main__":
+    main()

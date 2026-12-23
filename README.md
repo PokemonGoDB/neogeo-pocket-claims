@@ -32,8 +32,7 @@ game (82 total), one line per game, with what is known about official English re
 | `native` | Officially released in English (World, USA, Europe, or bilingual En/Ja cartridge). |
 
 A game is named by its [No-Intro](https://no-intro.org/) name without the bracketed parts. Prototypes, demos, betas,
-unlicensed, and aftermarket releases are excluded. If you find a missing or outdated patch, fix the line in
-`titles.json` or open an issue.
+unlicensed, and aftermarket releases are excluded. If you find a missing or outdated patch, open an issue.
 
 ## Using it
 
@@ -66,9 +65,43 @@ does not translate the whole game yet.
 | `TAKEN` | 1 | Someone else has claimed it. Ask them before starting. |
 | `ALREADY IN ENGLISH` or `FREE, BUT ALREADY TRANSLATED` | 2 | Already playable in English. |
 
-## Without the command line
+## Contributor pilot
 
-Edit [`claims.json`](claims.json) directly on GitHub and commit (or open a pull request).
+Reading is public. [Apply for access](https://github.com/PokemonGoDB/neogeo-pocket-claims/issues/new?template=access.yml)
+to manage your own projects. No repository write access is needed. Existing contributors are enrolled.
+Update your copy once with the download above or `git pull --ff-only` in a clean clone.
+Sign in with `gh auth login` or use a token with Issues read and write permission.
+
+Writes open **public GitHub issues**. Keep private details out of notes. The bot processes only the
+original body. Editing or reopening a request will not apply it again. The CLI prints a link and waits
+up to about two minutes. Check that link before retrying. Exit codes are 0 for accepted, 1 for taken,
+3 for review, 70 for errors or rejection and 75 for pending. Try a preview without publishing changes:
+
+```bash
+python3 claim.py --dry-run claim "Mezase! Kanji Ou"
+```
+
+- Claim, refresh, pause and drop your own projects. Use plain text notes. Shared claims
+  (`--anyway`), links in notes and more than ten current claims need review.
+- For automatic English releases, hold the English claim or update your own existing credit.
+  Use an approved GitHub repository, a published release URL ending in `/releases/tag/v1.0`
+  and matching `--version 1.0`. Use `--by` only for registered credits. Partial releases
+  also remove your claim, so claim again if work continues.
+- For other sources or exceptions, a maintainer reviews the open issue. Without the CLI,
+  open a regular issue describing your project or correction.
+
+### Maintainers
+
+Verify the application author and repository ownership. Use `gh api users/LOGIN --jq .id`
+and `gh api repos/OWNER/REPO --jq .id` to obtain numeric IDs. Add the account to
+[contributors.json](contributors.json) with a stable `who`, unique alternative `credits`
+and exact release repository names mapped to IDs. Keep names unique ignoring case.
+Remove the entry to disable automated requests. During the pilot, direct writers still
+have separate GitHub access. Source checks establish provenance, not file safety.
+
+For exceptions, apply a reviewed correction manually or register a new source and have the
+contributor resubmit. Closing or editing the issue never authorizes a change. Check the
+board before retrying a failed run. A release and claim removal publish in one commit.
 
 ## See also
 
