@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import claim
+import process_request
 from process_request import apply, Reject, Review
 
 
@@ -40,9 +41,9 @@ class Requests(unittest.TestCase):
         self.request("claim")
         self.assertTrue(self.request("claim", 2).startswith("Taken:"))
         self.request("done", 2)
-        self.request("claim", status="paused", note="Back soon")
+        self.request("claim", status="paused", note="Script: 3/10 chapters")
         self.assertEqual(self.claims()[0]["status"], "paused")
-        self.assertIn("Back soon", (self.root / "README.md").read_text())
+        self.assertIn("Script: 3/10 chapters", (self.root / "README.md").read_text())
         self.request("claim", 2, lang="ja")
         self.request("drop")
         self.assertEqual([c["who"] for c in self.claims()], ["Bob"])
@@ -55,7 +56,28 @@ class Requests(unittest.TestCase):
         with self.assertRaises(Review):
             self.request("claim", anyway=True)
         with self.assertRaises(Review):
+            self.request("claim", note="Patch: https://example.org")
+        with self.assertRaises(Review):
             self.request("release", **self.release)
+        self.assertEqual(self.claims(), [])
+
+    @patch.dict("os.environ", GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="issues")
+    @patch("claim.token", return_value=None)
+    @patch("claim.http")
+    def test_only_real_requests_queue_review(self, http, token):
+        path = self.root / "event.json"
+        for preview in (True, False):
+            http.reset_mock()
+            body = dict(command="claim", game=self.game, anyway=True, dry_run=preview)
+            issue = {"user": {"id": 1}, "number": 9, "body": json.dumps(body)}
+            self.write(path.name, {"issue": issue})
+            with patch.dict("os.environ", GITHUB_EVENT_PATH=str(path)):
+                process_request.main()
+            calls = http.call_args_list
+            self.assertTrue(calls[0].args[3]["body"].startswith("[claim.py] Review:"))
+            self.assertEqual(len(calls), 2 if preview else 1)
+            if preview:
+                self.assertEqual(calls[1].args[3]["state"], "closed")
         self.assertEqual(self.claims(), [])
 
     @patch("claim.token", return_value=None)

@@ -92,7 +92,7 @@ def apply(author_id, data):
             raise Reject("Invalid claim status.")
         if data.get("anyway") or (not mine and len(own) >= 10):
             raise Review("Shared claims and more than ten active claims need review.")
-        if args.note and re.search(r"[:/<>\[\]@|\\`]|www\.", args.note, re.I):
+        if args.note and re.search(r":(?=\S)|(?<!\d)/|/(?!\d)|[<>\[\]@|\\`]|www\.", args.note, re.I):
             raise Review("Use a plain progress note without links or markup.")
         if claim.cmd_claim(args):
             return "Taken: Someone else already holds this claim."
@@ -139,21 +139,25 @@ def main():
         raise SystemExit("Run only in the issue workflow on a disposable checkout.")
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
         issue = json.load(f)["issue"]
+    preview = False
     result = "Error: Check the workflow run and board before retrying."
     try:
         try:
             data = json.loads(issue["body"] or "")
         except (ValueError, RecursionError):
             raise Reject("Expected a claim.py JSON request.")
+        preview = isinstance(data, dict) and data.get("dry_run") is True
         result = process(issue, data)
     except Reject as e:
         result = "Rejected: " + str(e)
     except Review as e:
         result = "Review: " + str(e)
+        if preview:
+            result += " (preview only, no review queued)"
     finally:
         url = "%s/repos/%s/issues/%d" % (claim.API, claim.REPO, issue["number"])
         claim.http(url + "/comments", claim.token(), "POST", {"body": claim.REQUEST + result})
-        if result.startswith(("Accepted:", "Rejected:", "Taken:")):
+        if result.startswith(("Accepted:", "Rejected:", "Taken:")) or (preview and result.startswith("Review:")):
             reason = "completed" if result.startswith("Accepted:") else "not_planned"
             claim.http(url, claim.token(), "PATCH", {"state": "closed", "state_reason": reason})
 

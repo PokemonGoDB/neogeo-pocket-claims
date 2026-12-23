@@ -74,7 +74,9 @@ Sign in with `gh auth login` or use a token with Issues read and write permissio
 
 Writes open **public GitHub issues**. Keep private details out of notes. The bot processes only the
 original body. Editing or reopening a request will not apply it again. The CLI prints a link and waits
-up to about two minutes. Check that link before retrying. Exit codes are 0 for accepted, 1 for taken,
+up to about two minutes. Check that link before retrying.
+A preview that would require review closes automatically. Submit without `--dry-run` to request review.
+Exit codes are 0 for accepted, 1 for taken,
 3 for review, 70 for errors or rejection and 75 for pending. Try a preview without publishing changes:
 
 ```bash
