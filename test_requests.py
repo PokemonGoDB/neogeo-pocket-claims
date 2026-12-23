@@ -26,7 +26,7 @@ class Requests(unittest.TestCase):
         here.start()
         self.addCleanup(here.stop)
         self.game = "Mezase! Kanji Ou"
-        self.release = dict(url="https://github.com/Alice/patch/releases/tag/v1.0", version="1.0", by="Team")
+        self.release = dict(url="https://github.com/Alice/patch/releases/tag/Game_v1.0", version="1.0", by="Team")
 
     def write(self, name, data):
         (self.root / name).write_text(json.dumps(data))
@@ -88,8 +88,10 @@ class Requests(unittest.TestCase):
             self.request("release", url="https://example.org")
         with self.assertRaises(Reject):
             self.request("release", by="Bob")
+        with self.assertRaises(Review):
+            self.request("release", **dict(self.release, version="1.1"))
         http.assert_not_called()
-        release = json.dumps(dict(html_url=self.release["url"], tag_name="v1.0", draft=False, prerelease=False))
+        release = json.dumps(dict(html_url=self.release["url"], tag_name="Game_v1.0", draft=False, prerelease=False))
         http.side_effect = [json.dumps(dict(id=rid, private=False, full_name="Alice/patch")) if rid else release
                             for rid in (43, None, 42, None, 42, None)]
         with self.assertRaises(Reject):

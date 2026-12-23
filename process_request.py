@@ -30,8 +30,10 @@ def verify_release(args, member, titles, mine):
     if not match or match[1] not in member["sources"]:
         raise Review("A maintainer must approve this source. Use a public GitHub release tag URL.")
     repo, tag = match.groups()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", args.version) or (
-            tag.lstrip("vV") != args.version.lstrip("vV")):
+    # Multi-game repositories prefix the version with a game slug.
+    version = re.sub(r"^[vV](?=\d)", "", args.version)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", version) or not re.search(
+            r"(?:^|[-_])[vV]?" + re.escape(version) + r"$", tag):
         raise Review("Provide a version matching the release tag.")
     # Use the authenticated API quota only on GitHub, for the approved repository.
     base = claim.API + "/repos/" + repo
@@ -59,6 +61,8 @@ def apply(author_id, data):
     command = data["command"]
     fields = {"claim": {"note", "status", "anyway"}, "done": set(), "drop": set(),
               "release": {"url", "by", "version", "partial"}}
+    if command == "release" and not hasattr(claim, "cmd_release"):
+        raise Reject("This board uses a separate patch catalog. Use done after releasing.")
     if command not in fields or data.keys() - fields[command] - {"game", "command", "lang", "who", "dry_run"}:
         raise Reject("Unsupported command or field.")
     for key, value in data.items():
@@ -90,8 +94,8 @@ def apply(author_id, data):
         args.anyway = False
         if args.status not in claim.STATUSES:
             raise Reject("Invalid claim status.")
-        if data.get("anyway") or (not mine and len(own) >= 10):
-            raise Review("Shared claims and more than ten active claims need review.")
+        if data.get("anyway") or (not mine and len(own) >= member.get("claim_limit", 10)):
+            raise Review("Shared claims and claims above your current limit need review.")
         if args.note and re.search(r":(?=\S)|(?<!\d)/|/(?!\d)|[<>\[\]@|\\`]|www\.", args.note, re.I):
             raise Review("Use a plain progress note without links or markup.")
         if claim.cmd_claim(args):
