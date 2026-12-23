@@ -11,7 +11,7 @@ there within ten minutes.
 ## In progress
 
 <!-- board:start -->
-_Nobody has claimed a game yet._
+_No active claims._ [Start a translation](#contributor-pilot)
 
 Of the 82 officially released games on the list: 14 have no English patch, 0 only an unfinished one, 21 have a complete English patch, and 47 were officially released in English.
 <!-- board:end -->
